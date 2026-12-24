@@ -1,10 +1,11 @@
-import sqlite3
 import json
-import requests
+import sqlite3
 from hashlib import sha256
 from html import unescape
 from pathlib import Path
 from urllib.parse import urljoin
+
+import requests
 from bs4 import BeautifulSoup
 
 from data_quality import (

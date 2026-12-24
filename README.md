@@ -6,7 +6,7 @@ draw history, program mix, CRS cut-offs, and personal score context.**
 [![Quality](https://github.com/Eddie000321/expressEntryService/actions/workflows/quality.yml/badge.svg)](https://github.com/Eddie000321/expressEntryService/actions/workflows/quality.yml)
 [![Live demo](https://img.shields.io/badge/Live_Demo-Render-006f9c)](https://expressentryservice.onrender.com/)
 [![Portfolio entry](https://img.shields.io/badge/Portfolio-Project_Entry-587812)](https://eddie000321.github.io/#project-express-entry-service)
-![Tests](https://img.shields.io/badge/tests-61_offline-587812)
+![Tests](https://img.shields.io/badge/tests-67_offline-587812)
 ![Bootstrap](https://img.shields.io/badge/bootstrap-426_verified_records-6b5cff)
 
 <p align="center">
@@ -24,7 +24,7 @@ without network access or an administrator token.
 | --- | --- |
 | Data | Official IRCC draw records with source attribution and through-date visibility |
 | Reliability | Fail-closed schema, type, duplicate, row-count, null-rate, and freshness checks |
-| Verification | 61 deterministic offline tests isolated from the live API and production database |
+| Verification | 67 deterministic offline tests isolated from the live API and production database |
 | Delivery | Flask, SQLite, Chart.js, and an optional authenticated live refresh path |
 | Boundary | Educational analytics only; not eligibility, legal advice, or invitation prediction |
 
@@ -59,8 +59,8 @@ without network access or an administrator token.
 ## Features
 - **Latest Draws**: View the 10 most recent draws with draw number, date, program, invitations issued, and CRS cut-off.
 - **Yearly & Monthly Stats**: Compare the cadence of draws across years and months to spot seasonal patterns.
-- **Program Distribution**: Examine draw counts and invitation share by program each year.
-- **Cut-off Trends**: Follow CRS cut-offs, a 5-draw moving average, and invitation volume on a dual-axis chart.
+- **Program Distribution**: Examine draw counts and invitation share by program each year. Versions and respelled names of a category count as one program.
+- **Cut-off Trends**: Follow one program's CRS cut-offs, the moving average of its last 5 draws, and its invitation volume on a dual-axis chart.
 - **Cumulative Momentum**: Watch cumulative draw count and total invitations grow throughout the year.
 - **Immigration News**: Read the latest IRCC headlines scraped directly from Canada.ca.
 - **Personal Benchmarking**: Enter your CRS score to see where you land against historic cut-offs, with per-program filtering.
@@ -187,7 +187,7 @@ be lost when the instance is replaced or redeployed.
 - **Monthly Draw Distribution (Grouped Bar)** – Monthly counts split by year
 - **Program Distribution (Stacked Bar)** – Draw count by program and year
 - **Program Mix Share (Area)** – Share of invitations per program by year
-- **Cut-off & Invitations Trend (Combo)** – CRS cut-offs, moving average, and invitations on one chart
+- **Cut-off & Invitations Trend (Combo)** – CRS cut-offs, moving average, and invitations of the selected program
 - **Cumulative Draw Momentum (Dual Line)** – Cumulative draws vs. cumulative invitations
 - **Score Changes (Line)** – Program-by-program CRS timeline with date filters
 - **Personal Score Benchmark (Combo)** – Historic cut-offs with your score overlay and version-aware colouring

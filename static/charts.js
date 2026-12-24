@@ -88,6 +88,19 @@ function filterSeriesByYear(series, year) {
     return series.filter(point => point.year === year);
 }
 
+function filterSeriesByProgram(series, program) {
+    if (!program || program === 'ALL') {
+        return series;
+    }
+    return series.filter(point => point.program === program);
+}
+
+function collectProgramNames(years, programsByYear) {
+    return Array.from(
+        new Set(years.flatMap(year => Object.keys(programsByYear[year] || {})))
+    ).sort();
+}
+
 function setupYearFilter(containerId, years, onSelect) {
     const container = document.getElementById(containerId);
     if (!container) {
@@ -120,20 +133,26 @@ function setupYearFilter(containerId, years, onSelect) {
 function getCutoffChartData(cutoffSeries) {
     return {
         labels: cutoffSeries.map(point => point.date),
+        drawNames: cutoffSeries.map(point => point.draw_name),
         cutoffData: cutoffSeries.map(point => point.crs),
         rollingData: cutoffSeries.map(point => point.rolling_avg),
         invitationData: cutoffSeries.map(point => point.invitations)
     };
 }
 
-function updateCutoffChart(chart, cutoffSeries) {
-    const { labels, cutoffData, rollingData, invitationData } = getCutoffChartData(cutoffSeries);
+// A line or an average across programs would compare unrelated scores, so
+// "all programs" shows separate points only.
+function updateCutoffChart(chart, cutoffSeries, isSingleProgram) {
+    const { labels, drawNames, cutoffData, rollingData, invitationData } = getCutoffChartData(cutoffSeries);
     chart.data.labels = labels;
+    chart.data.drawNames = drawNames;
     if (chart.data.datasets[0]) {
         chart.data.datasets[0].data = cutoffData;
+        chart.data.datasets[0].showLine = isSingleProgram;
     }
     if (chart.data.datasets[1]) {
-        chart.data.datasets[1].data = rollingData;
+        chart.data.datasets[1].data = isSingleProgram ? rollingData : [];
+        chart.data.datasets[1].hidden = !isSingleProgram;
     }
     if (chart.data.datasets[2]) {
         chart.data.datasets[2].data = invitationData;
@@ -300,13 +319,7 @@ function createMonthlyDrawsChart(ctx, years, monthlyData) {
 }
 
 function createProgramMixChart(ctx, years, programInviteData) {
-    const programNames = Array.from(
-        years.reduce((set, year) => {
-            const entries = programInviteData[year] || {};
-            Object.keys(entries).forEach(name => set.add(name));
-            return set;
-        }, new Set())
-    ).sort();
+    const programNames = collectProgramNames(years, programInviteData);
 
     const totalsByYear = years.reduce((acc, year) => {
         const entries = programInviteData[year] || {};
@@ -349,10 +362,11 @@ function createProgramMixChart(ctx, years, programInviteData) {
                 legend: {
                     position: 'right',
                     labels: {
-                        padding: 16,
+                        padding: 7,
+                        boxHeight: 7,
                         usePointStyle: true,
                         font: {
-                            size: 12,
+                            size: 11,
                             family: "'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
                         }
                     }
@@ -394,20 +408,7 @@ function createProgramMixChart(ctx, years, programInviteData) {
 }
 
 function createProgramDistributionChart(ctx, years, programData) {
-    const programTypes = [
-        'Agriculture and agri-food occupations (Version 1)',
-        'Canadian Experience Class',
-        'Federal Skilled Trades',
-        'Federal Skilled Worker',
-        'French language proficiency (Version 1)',
-        'General',
-        'Healthcare occupations (Version 1)',
-        'No Program Specified',
-        'Provincial Nominee Program',
-        'STEM occupations (Version 1)',
-        'Trade occupations (Version 1)',
-        'Transport occupations (Version 1)'
-    ];
+    const programTypes = collectProgramNames(years, programData);
 
     const datasets = programTypes.map((program, index) => ({
         label: program,
@@ -439,10 +440,11 @@ function createProgramDistributionChart(ctx, years, programData) {
                 legend: {
                     position: 'right',
                     labels: {
-                        padding: 20,
+                        padding: 7,
+                        boxHeight: 7,
                         usePointStyle: true,
                         font: {
-                            size: 12,
+                            size: 11,
                             family: "'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
                         }
                     }
@@ -478,10 +480,11 @@ function createProgramDistributionChart(ctx, years, programData) {
 }
 
 function createCutoffTrendChart(ctx, cutoffSeries) {
-    const { labels, cutoffData, rollingData, invitationData } = getCutoffChartData(cutoffSeries);
+    const { labels, drawNames, cutoffData, rollingData, invitationData } = getCutoffChartData(cutoffSeries);
     return new Chart(ctx, {
         data: {
             labels,
+            drawNames,
             datasets: [
                 {
                     type: 'line',
@@ -536,6 +539,11 @@ function createCutoffTrendChart(ctx, cutoffSeries) {
                             size: 12,
                             family: "'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
                         }
+                    }
+                },
+                tooltip: {
+                    callbacks: {
+                        title: ([item]) => item ? [item.label, item.chart.data.drawNames[item.dataIndex]] : ''
                     }
                 }
             },

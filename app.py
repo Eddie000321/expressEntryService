@@ -1,9 +1,12 @@
-from flask import Flask, render_template, request, jsonify
 import hmac
-import sqlite3
-from datetime import datetime
-import re
 import os
+import re
+import sqlite3
+from collections import Counter, defaultdict, deque
+from datetime import datetime
+
+from flask import Flask, jsonify, render_template, request
+
 from scraper import (
     fetch_and_store_rounds,
     initialize_db,
@@ -11,19 +14,93 @@ from scraper import (
     scrape_canada_news,
 )
 
-
 app = Flask(__name__)
 
-VERSION_PATTERN = re.compile(r'^(?P<base>.*?)(?:\s*\((?P<version>Version\s*\d+)\))?$')
+# IRCC wrote "STEM occupations (Version 1)" until 2025 and writes
+# "STEM occupations, 2026-Version 3" since 2026.
+VERSION_PATTERN = re.compile(
+    r'^(?P<base>.*?)(?:\s*\((?P<version>Version\s*\d+)\)|,?\s+\d{4}-(?P<dated_version>Version\s*\d+))$',
+    re.IGNORECASE,
+)
+
+# Categories that got a new name in a later version, not just a new spelling.
+RENAMED_PROGRAMS = {
+    'healthcare occupations': 'Healthcare and social services occupations',
+    'trades occupations': 'Trade occupations',
+}
+ROLLING_DRAWS = 5
 
 
 def split_program_version(raw_name):
     if not raw_name:
         return raw_name, None
     match = VERSION_PATTERN.match(raw_name.strip())
-    if match and match.group('version'):
-        return match.group('base').strip(), match.group('version').strip()
+    if match:
+        version = match.group('version') or match.group('dated_version')
+        return match.group('base').strip(), version.strip()
     return raw_name.strip(), None
+
+
+def program_key(name):
+    """Compare program names without their capitals and hyphens."""
+    return re.sub(r'[\s-]+', ' ', name or '').strip().casefold()
+
+
+def load_programs(conn):
+    """Map every stored draw name to its program and version.
+
+    A category keeps one program name across versions, the one used first, even
+    when IRCC changes its spelling.
+    """
+    rows = conn.execute('''
+        SELECT draw_name
+        FROM express_entry
+        GROUP BY draw_name
+        ORDER BY MIN(draw_date), draw_name
+    ''').fetchall()
+    first_spelling = {}
+    programs = {}
+    for row in rows:
+        base_name, version_tag = split_program_version(row['draw_name'])
+        base_name = RENAMED_PROGRAMS.get(program_key(base_name), base_name)
+        programs[row['draw_name']] = (
+            first_spelling.setdefault(program_key(base_name), base_name),
+            version_tag,
+        )
+    return programs
+
+
+def build_cutoff_series(draws, programs):
+    """Add each draw's average over its own program's latest draws.
+
+    Cut-offs of different programs are not comparable: a provincial nomination
+    alone adds 600 points.
+    """
+    recent = defaultdict(lambda: deque(maxlen=ROLLING_DRAWS))
+    series = []
+    for row in draws:
+        program = programs[row['draw_name']][0]
+        window = recent[program]
+        window.append(row['crs_cut_off'])
+        series.append({
+            'date': row['draw_date'],
+            'year': row['draw_date'][:4] if row['draw_date'] else None,
+            'crs': row['crs_cut_off'],
+            'program': program,
+            'draw_name': row['draw_name'],
+            'invitations': row['invitations'] or 0,
+            'rolling_avg': round(sum(window) / len(window), 2),
+        })
+    return series
+
+
+def most_active_program(series):
+    """Return the program with the most draws in the latest year."""
+    if not series:
+        return None
+    latest_year = max(point['year'] for point in series if point['year'])
+    counts = Counter(point['program'] for point in series if point['year'] == latest_year)
+    return min(counts, key=lambda program: (-counts[program], program))
 
 
 def parse_iso_date(value):
@@ -124,10 +201,11 @@ def summary():
         WHERE crs_cut_off IS NOT NULL
         ORDER BY draw_date
     ''').fetchall()
-    
+
+    programs = load_programs(conn)
     conn.close()
     
-    years = sorted(list(set([row['year'] for row in yearly_draws])))
+    years = sorted({row['year'] for row in yearly_draws})
     months = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12']
     
     monthly_data = {month: {year: 0 for year in years} for month in months}
@@ -136,52 +214,29 @@ def summary():
     
     program_data = {}
     for row in program_types:
-        if row['year'] not in program_data:
-            program_data[row['year']] = {}
-        program_data[row['year']][row['draw_name']] = row['count']
+        program = programs[row['draw_name']][0]
+        year_counts = program_data.setdefault(row['year'], {})
+        year_counts[program] = year_counts.get(program, 0) + row['count']
 
     program_invite_data = {}
     for row in program_invites:
-        year = row['year']
-        program_invite_data.setdefault(year, {})
-        program_invite_data[year][row['draw_name']] = row['invitations']
+        program = programs[row['draw_name']][0]
+        year_invites = program_invite_data.setdefault(row['year'], {})
+        year_invites[program] = year_invites.get(program, 0) + (row['invitations'] or 0)
 
-    cutoff_series = []
+    cutoff_series = build_cutoff_series(draw_timeline, programs)
     cumulative_series = []
-    moving_window = []
-    cumulative_draws = 0
     cumulative_invites = 0
-    timeline_years = set()
-
-    for row in draw_timeline:
-        draw_date = row['draw_date']
-        cutoff = row['crs_cut_off']
-        invitations = row['invitations'] or 0
-        year = draw_date[:4] if draw_date else None
-        cumulative_draws += 1
-        cumulative_invites += invitations
-        moving_window.append(cutoff)
-        if len(moving_window) > 5:
-            moving_window.pop(0)
-        rolling_avg = round(sum(moving_window) / len(moving_window), 2) if moving_window else None
-        if year:
-            timeline_years.add(year)
-        cutoff_series.append({
-            'date': draw_date,
-            'year': year,
-            'crs': cutoff,
-            'draw_name': row['draw_name'],
-            'invitations': invitations,
-            'rolling_avg': rolling_avg
-        })
+    for draw_count, point in enumerate(cutoff_series, start=1):
+        cumulative_invites += point['invitations']
         cumulative_series.append({
-            'date': draw_date,
-            'year': year,
-            'draws': cumulative_draws,
+            'date': point['date'],
+            'year': point['year'],
+            'draws': draw_count,
             'invitations': cumulative_invites
         })
-    
-    timeline_years = sorted(timeline_years)
+
+    timeline_years = sorted({point['year'] for point in cutoff_series if point['year']})
     
     return render_template('summary.html',
                          yearly_draws=yearly_draws,
@@ -190,6 +245,8 @@ def summary():
                          years=years,
                          program_invite_data=program_invite_data,
                          cutoff_series=cutoff_series,
+                         cutoff_programs=sorted({point['program'] for point in cutoff_series}),
+                         default_program=most_active_program(cutoff_series),
                          cumulative_series=cumulative_series,
                          timeline_years=timeline_years)
 
@@ -262,7 +319,8 @@ def score_changes():
         WHERE draw_date BETWEEN ? AND ?
         ORDER BY draw_date
     ''', (sanitized_start, sanitized_end)).fetchall()
-    
+
+    programs = load_programs(conn)
     conn.close()
 
     scores_by_date = {}
@@ -270,7 +328,7 @@ def score_changes():
     for row in score_data:
         parsed_date = parse_iso_date(row['draw_date'])
         draw_date = parsed_date.isoformat() if parsed_date else str(row['draw_date'])
-        base_name, version_tag = split_program_version(row['draw_name'])
+        base_name, version_tag = programs[row['draw_name']]
         program_bases.add(base_name)
         scores_by_date.setdefault(draw_date, {})[base_name] = {
             'score': row['crs_cut_off'],
@@ -329,12 +387,13 @@ def my_score():
         FROM express_entry
         ORDER BY draw_date
     ''').fetchall()
+    programs = load_programs(conn)
     conn.close()
 
     processed_rows = []
     program_set = set()
     for row in rows:
-        base_name, version_tag = split_program_version(row['draw_name'])
+        base_name, version_tag = programs[row['draw_name']]
         if not base_name:
             continue
         program_set.add(base_name)
