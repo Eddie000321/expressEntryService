@@ -44,6 +44,15 @@
 
             <h2>CRS Cut-off & Invitation Trends</h2>
             <div class="chart-controls">
+                <label class="chart-select">
+                    Program
+                    <select id="cutoffProgram">
+                        {% for program in cutoff_programs %}
+                        <option value="{{ program }}" {% if program == default_program %}selected{% endif %}>{{ program }}</option>
+                        {% endfor %}
+                        <option value="ALL">All programs (points only)</option>
+                    </select>
+                </label>
                 <div id="cutoffYearFilters" class="year-filter-group"></div>
             </div>
             <div class="chart-container">
@@ -82,10 +91,18 @@
             const timelineYears = {{ timeline_years|tojson }};
             if (cutoffSeries.length) {
                 const cutoffChart = createCutoffTrendChart(cutoffTrendCtx, cutoffSeries);
+                const programSelect = document.getElementById('cutoffProgram');
+                let cutoffYear = 'ALL';
+                const showCutoffs = function() {
+                    const program = programSelect.value;
+                    const filtered = filterSeriesByProgram(filterSeriesByYear(cutoffSeries, cutoffYear), program);
+                    updateCutoffChart(cutoffChart, filtered, program !== 'ALL');
+                };
                 setupYearFilter('cutoffYearFilters', timelineYears, function(selectedYear) {
-                    const filtered = filterSeriesByYear(cutoffSeries, selectedYear);
-                    updateCutoffChart(cutoffChart, filtered);
+                    cutoffYear = selectedYear;
+                    showCutoffs();
                 });
+                programSelect.addEventListener('change', showCutoffs);
             }
 
             const cumulativeCtx = document.getElementById('cumulativeDrawsChart').getContext('2d');

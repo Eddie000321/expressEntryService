@@ -1,8 +1,9 @@
 import json
 import sqlite3
 
-import data_quality
 import pytest
+
+import data_quality
 
 
 def make_round(number, draw_date="2026-07-09", size="3,000", crs="510"):

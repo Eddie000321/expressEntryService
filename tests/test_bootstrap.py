@@ -101,15 +101,17 @@ def test_bootstrap_rolls_back_rows_and_provenance_on_insert_failure(
 
     monkeypatch.setattr(scraper, "_insert_draw_data", fail_on_second_insert)
 
-    with sqlite3.connect(tmp_path / "data" / "express_entry.db") as connection:
-        with pytest.raises(sqlite3.OperationalError, match="simulated bootstrap failure"):
-            scraper.bootstrap_database_if_empty(
-                connection,
-                snapshot_path=snapshot_path,
-                snapshot_sha256=None,
-                snapshot_as_of="2026-07-09",
-                minimum_rows=2,
-            )
+    with (
+        sqlite3.connect(tmp_path / "data" / "express_entry.db") as connection,
+        pytest.raises(sqlite3.OperationalError, match="simulated bootstrap failure"),
+    ):
+        scraper.bootstrap_database_if_empty(
+            connection,
+            snapshot_path=snapshot_path,
+            snapshot_sha256=None,
+            snapshot_as_of="2026-07-09",
+            minimum_rows=2,
+        )
 
     with sqlite3.connect(tmp_path / "data" / "express_entry.db") as connection:
         assert connection.execute(
